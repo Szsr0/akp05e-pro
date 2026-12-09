@@ -14,7 +14,7 @@ internal sealed class ActionLibrary : ListBox
     }
 
     private static readonly ActionKind[][] Groups = {
-        new[] { ActionKind.Key, ActionKind.Shortcut, ActionKind.LaunchApp, ActionKind.LaunchFolder, ActionKind.LaunchFile },
+        new[] { ActionKind.Key, ActionKind.Shortcut, ActionKind.LaunchApp, ActionKind.LaunchFolder, ActionKind.LaunchFile, ActionKind.OpenUrl },
         new[] { ActionKind.Profile, ActionKind.Page },
         new[] { ActionKind.Media, ActionKind.SystemVolume, ActionKind.AppVolume, ActionKind.SpotifyVolume, ActionKind.AudioOutput },
         new[] { ActionKind.DiscordRpcMic, ActionKind.DiscordRpcDeafen, ActionKind.ObsReplay, ActionKind.ObsScreenshot }

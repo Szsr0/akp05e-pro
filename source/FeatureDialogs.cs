@@ -70,9 +70,9 @@ internal static class FeatureDialogs
         }
     }
 
-    internal static ShellApps.Entry ChooseApp(Form owner)
+    internal static ShellApps.Entry ChooseApp(Form owner,bool volume = false)
     {
-        using (var form = Dialogs.Window("起動アプリ",438,365))
+        using (var form = Dialogs.Window(volume ? "音量を調整するアプリ" : "起動アプリ",438,365))
         {
             TextBox search;
             BindingsWindow.LabelAt(form,"アプリ名",20,11,398,24,form.Font,Palette.Muted);
@@ -94,7 +94,9 @@ internal static class FeatureDialogs
                 })
                     if (picker.ShowDialog(form) == DialogResult.OK)
                     {
-                        result = new ShellApps.Entry(Path.GetFileNameWithoutExtension(picker.FileName),picker.FileName);
+                        string path = volume ? ShellApps.VolumeExecutable(picker.FileName) : picker.FileName;
+                        if (path == null) { status.Text = "実行ファイル（.exe）を選んでください。"; return; }
+                        result = new ShellApps.Entry(Path.GetFileNameWithoutExtension(picker.FileName),path);
                         form.DialogResult = DialogResult.OK;
                     }
             });
@@ -103,7 +105,8 @@ internal static class FeatureDialogs
                 string term = search.Text.Trim();
                 list.BeginUpdate();
                 list.Items.Clear();
-                list.Items.AddRange(entries.Where(app => app.Name.IndexOf(term,StringComparison.CurrentCultureIgnoreCase) >= 0).ToArray());
+                list.Items.AddRange(entries.Where(app => app.Name.IndexOf(term,StringComparison.CurrentCultureIgnoreCase) >= 0
+                    || (volume && app.Path.IndexOf(term,StringComparison.OrdinalIgnoreCase) >= 0)).ToArray());
                 list.EndUpdate();
                 if (list.Items.Count > 0) list.SelectedIndex = 0;
                 status.Text = list.Items.Count == 0 ? "該当するアプリがありません" : "";
@@ -114,7 +117,7 @@ internal static class FeatureDialogs
             form.Shown += async delegate {
                 try
                 {
-                    entries = await Task.Run(() => ShellApps.List()).ConfigureAwait(true);
+                    entries = await Task.Run(() => volume ? ShellApps.VolumeApps() : ShellApps.List()).ConfigureAwait(true);
                     if (!form.IsDisposed) filter();
                 }
                 catch (Exception e) { if (!form.IsDisposed) status.Text = e.Message; }
@@ -192,9 +195,9 @@ internal static class FeatureDialogs
         }
     }
 
-    internal static KnobLighting Lighting(Form owner,KnobLighting previous)
+    internal static KnobLighting Lighting(Form owner,KnobLighting previous,string profile)
     {
-        using (var form = Dialogs.Window("ノブ照明",397,198))
+        using (var form = Dialogs.Window("ノブ照明 · " + profile,397,198))
         {
             var enabled = new CheckBox { Text = "照明を制御", ForeColor = Palette.Foreground,
                 Checked = previous != null && previous.Enabled };

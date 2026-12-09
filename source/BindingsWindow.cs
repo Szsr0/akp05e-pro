@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal static class Configurator
@@ -59,7 +60,7 @@ internal sealed class BindingsWindow : Form
         "未割り当て", "キー", "キーコンビネーション", "メディア操作", "ソフトウェア起動",
         "フォルダーを開く", "ファイルを開く", "プロファイル切替", "ページ切替", "音声出力切替",
         "", "", "OBS リプレイ保存", "OBS スクリーンショット",
-        "アプリ別音量調節", "Windows音量", "Spotify音量（アプリ内）", "Discord マイク（RPC）", "Discord スピーカー（RPC）"
+        "アプリ別音量調節", "Windows音量", "Spotify音量（アプリ内）", "Discord マイク（RPC）", "Discord スピーカー（RPC）", "URLを開く"
     };
 
     private readonly string file;
@@ -69,7 +70,9 @@ internal sealed class BindingsWindow : Form
     private readonly CheckBox showCaption;
     private ShellApps.Entry pickedApp;
     private readonly ToolTip tips = new ToolTip();
-    private readonly Choice profiles, pages, target, targetSecond, meterMode;
+    private readonly ScopeList profiles, pages;
+    private readonly Choice target, targetSecond, meterMode;
+    private readonly Tile[] profileOrder = new Tile[2], pageOrder = new Tile[2];
     private readonly ActionLibrary action;
     private readonly Label status, selectedName, actionLabel, targetLabel, targetSecondLabel, stepLabel, error, imageLabel;
     private readonly Surface editor, turnPanel, valuePanel, stepPanel;
@@ -91,6 +94,7 @@ internal sealed class BindingsWindow : Form
     private bool selectionDirty;
     private bool exitRequested;
     private bool restoring;
+    private ButtonDrag activeDrag;
     internal bool StartsWithWindows { get { return state.Settings.StartWithWindows ?? true; } }
 
     internal BindingsWindow(string directory)
@@ -108,7 +112,7 @@ internal sealed class BindingsWindow : Form
         ForeColor = Palette.Foreground;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(994, 650);
+        ClientSize = new Size(1202, 610);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -116,25 +120,17 @@ internal sealed class BindingsWindow : Form
         SuspendLayout();
 
         LabelAt(this, "AKP05E Pro", 24, 20, 240, 36, Heading, Palette.Foreground);
-        ButtonAt(this,"更新…",441,22,94,37,ShowUpdates);
-        ButtonAt(this, "ノブ照明", 548, 22, 94, 37, ShowLighting);
-        status = LabelAt(this, "", 652, 22, 110, 36, Small, Palette.Muted);
+        ButtonAt(this,"更新…",649,22,94,37,ShowUpdates);
+        ButtonAt(this, "ノブ照明", 756, 22, 94, 37, ShowLighting);
+        status = LabelAt(this, "", 860, 22, 110, 36, Small, Palette.Muted);
         status.TextAlign = ContentAlignment.MiddleRight;
-        ButtonAt(this, "設定", 778, 22, 83, 37, ShowSettings);
-        start = ButtonAt(this, "開始", 875, 22, 95, 37, Toggle, true);
-        LabelAt(this, "プロファイル", 24, 74, 89, 38, Small, Palette.Muted);
-        profiles = MenuAt(this, 115, 74, 214, 38, "プロファイル");
-        profiles.SelectedIndexChanged += delegate { ChangeScope(true); };
-        var profileMenu = ButtonAt(this, "…", 337, 74, 36, 38, () => Manage(true));
-        profileMenu.AccessibleName = "プロファイルを管理";
-        LabelAt(this, "ページ", 398, 74, 55, 38, Small, Palette.Muted);
-        pages = MenuAt(this, 454, 74, 203, 38, "ページ");
-        pages.SelectedIndexChanged += delegate { ChangeScope(false); };
-        var pageMenu = ButtonAt(this, "…", 665, 74, 36, 38, () => Manage(false));
-        pageMenu.AccessibleName = "ページを管理";
+        ButtonAt(this, "設定", 986, 22, 83, 37, ShowSettings);
+        start = ButtonAt(this, "開始", 1083, 22, 95, 37, Toggle, true);
+        profiles = ScopePanel(true,82,profileOrder);
+        pages = ScopePanel(false,341,pageOrder);
 
         var board = new Surface(Palette.Surface, Palette.Border, 16);
-        Place(this, board, 24, 126, 626, 257);
+        Place(this, board, 232, 82, 626, 257);
         LabelAt(board, "LCDキー", 20, 20, 77, 24, Small, Palette.Muted);
         for (int i = 0; i < keys.Length; i++)
             keys[i] = BoardItem(board, 0, i, 101 + i % 5 * 102, 16 + i / 5 * 61, 93, 54);
@@ -146,7 +142,7 @@ internal sealed class BindingsWindow : Form
             knobs[i] = BoardItem(board, 2, i, 137 + i * 127, 193, 49, 49);
 
         editor = new Surface(Palette.Surface, Palette.Border, 16);
-        Place(this, editor, 24, 398, EditorWidth, 228);
+        Place(this, editor, 232, 354, EditorWidth, 228);
         selectedName = LabelAt(editor, "", 18, 12, 178, 35, Body, Palette.Foreground);
         turnPanel = new Surface(Palette.Inset, Palette.Inset, 8);
         Place(editor, turnPanel, 18, 55, 174, 37);
@@ -184,7 +180,7 @@ internal sealed class BindingsWindow : Form
         save = ButtonAt(editor, "保存", 507, 173, 98, 38, () => SaveAction(false), true);
 
         var library = new Surface(Palette.Surface, Palette.Border, 16);
-        Place(this, library, 666, 126, 304, 500);
+        Place(this, library, 874, 82, 304, 500);
         LabelAt(library, "アクション", 17, 14, 269, 33, Body, Palette.Foreground);
         TextBox search;
         FieldAt(library, 16, 53, 271, 36, "機能を検索", out search);
@@ -241,8 +237,97 @@ internal sealed class BindingsWindow : Form
             AccessibleName = GroupName(kind) + " " + (index + 1)
         };
         item.Click += delegate { Select(kind, index, 1); };
+        if (kind != 2) EnableButtonDrag(item,kind,index);
         Place(board, item, x, y, w, h);
         return item;
+    }
+
+    private ScopeList ScopePanel(bool profile,int top,Tile[] order)
+    {
+        string name = profile ? "プロファイル" : "ページ";
+        var panel = new Surface(Palette.Surface,Palette.Border,16);
+        Place(this,panel,24,top,192,241);
+        LabelAt(panel,name,13,8,118,34,Body,Palette.Foreground);
+        var more = ButtonAt(panel,"…",148,10,31,27,() => Manage(profile));
+        more.AccessibleName = name + "を管理";
+        var list = new ScopeList(name) { Font = Small };
+        Place(panel,list,10,47,172,151);
+        list.SelectedIndexChanged += delegate { ChangeScope(profile); };
+        order[0] = ButtonAt(panel,"↑",104,203,34,27,() => MoveScope(profile,-1));
+        order[1] = ButtonAt(panel,"↓",145,203,34,27,() => MoveScope(profile,1));
+        order[0].AccessibleName = name + "を上に移動";
+        order[1].AccessibleName = name + "を下に移動";
+        return list;
+    }
+
+    private sealed class ButtonDrag
+    {
+        internal readonly Page Page;
+        internal readonly int Kind, Index;
+        internal ButtonDrag(Page page,int kind,int index) { Page=page; Kind=kind; Index=index; }
+    }
+
+    private void EnableButtonDrag(BindButton tile,int kind,int index)
+    {
+        Point? origin = null;
+        tile.AllowDrop = true;
+        tile.MouseDown += (sender,e) => { origin = e.Button == MouseButtons.Left ? (Point?)e.Location : null; };
+        tile.MouseUp += delegate { origin = null; };
+        tile.MouseMove += (sender,e) => {
+            if (!origin.HasValue || e.Button != MouseButtons.Left) return;
+            Size threshold = SystemInformation.DragSize;
+            if (Math.Abs(e.X-origin.Value.X) < threshold.Width/2 && Math.Abs(e.Y-origin.Value.Y) < threshold.Height/2) return;
+            origin = null;
+            int id = DeckLayout.Id(kind,index,1);
+            Slot slot = Current.Get(id);
+            if (state.Resolve(id) == null && (slot == null || slot.Image == null)) return;
+            if (!LeaveEditor()) return;
+            if (dirty) LoadSelection();
+            tile.Capture = false;
+            activeDrag = new ButtonDrag(Current,kind,index);
+            try { tile.DoDragDrop("AKP05E Pro button",DragDropEffects.Move); }
+            finally { activeDrag = null; }
+        };
+        DragEventHandler over = (sender,e) => {
+            var drag = activeDrag;
+            bool valid = drag != null && drag.Page == Current && (drag.Kind != kind || drag.Index != index);
+            e.Effect = valid ? DragDropEffects.Move : DragDropEffects.None;
+            tile.DropTarget = valid;
+        };
+        tile.DragEnter += over;
+        tile.DragOver += over;
+        tile.DragLeave += delegate { tile.DropTarget = false; };
+        tile.DragDrop += (sender,e) => {
+            tile.DropTarget = false;
+            var drag = activeDrag;
+            if (drag != null && drag.Page == Current && (drag.Kind != kind || drag.Index != index))
+                MoveButton(drag.Kind,drag.Index,kind,index);
+        };
+    }
+
+    private bool MoveButton(int sourceKind,int sourceIndex,int targetKind,int targetIndex)
+    {
+        int source = DeckLayout.Id(sourceKind,sourceIndex,1), targetId = DeckLayout.Id(targetKind,targetIndex,1);
+        if (source == targetId) return false;
+        Page page = Current;
+        var slots = page.Slots.ToList();
+        var global = state.GlobalActions.ToList();
+        var managed = state.ImageSlots.ToList();
+        bool previouslyDirty = selectionDirty;
+        state.SwapButtons(source,targetId);
+        foreach (int wire in new[] { DeckLayout.WireImage(sourceKind,sourceIndex), DeckLayout.WireImage(targetKind,targetIndex) })
+            if (!state.ImageSlots.Contains(wire)) state.ImageSlots.Add(wire);
+        if (SaveWorkspace())
+        {
+            group=targetKind; control=targetIndex; turn=1;
+            LoadScope();
+            return true;
+        }
+        page.Slots = slots;
+        state.GlobalActions = global;
+        state.ImageSlots = managed;
+        selectionDirty = previouslyDirty;
+        return false;
     }
     private static string GroupName(int kind) { return kind == 0 ? "LCDキー" : kind == 1 ? "タッチバー" : "ノブ"; }
     private int SelectedId { get { return DeckLayout.Id(group, control, turn); } }
@@ -295,7 +380,34 @@ internal sealed class BindingsWindow : Form
         loading = true;
         profiles.SetOptions(state.Profiles.Select(p => p.Name).ToArray(), state.Profiles.IndexOf(state.Current));
         pages.SetOptions(state.Current.Pages.Select(p => p.Name).ToArray(), state.Current.Pages.IndexOf(Current));
+        profileOrder[0].Enabled = profiles.SelectedIndex > 0;
+        profileOrder[1].Enabled = profiles.SelectedIndex < state.Profiles.Count-1;
+        pageOrder[0].Enabled = pages.SelectedIndex > 0;
+        pageOrder[1].Enabled = pages.SelectedIndex < state.Current.Pages.Count-1;
         loading = false;
+    }
+
+    private bool MoveScope(bool profile,int offset)
+    {
+        int index = profile ? state.Profiles.IndexOf(state.Current) : state.Current.Pages.IndexOf(Current);
+        int next = index + offset;
+        int count = profile ? state.Profiles.Count : state.Current.Pages.Count;
+        if (next < 0 || next >= count || !LeaveEditor()) return false;
+        bool previousDirty = selectionDirty;
+        if (profile) MoveItem(state.Profiles,index,next);
+        else MoveItem(state.Current.Pages,index,next);
+        if (SaveWorkspace()) { LoadScope(); return true; }
+        if (profile) MoveItem(state.Profiles,next,index);
+        else MoveItem(state.Current.Pages,next,index);
+        selectionDirty = previousDirty;
+        return false;
+    }
+
+    private static void MoveItem<T>(List<T> list,int before,int after)
+    {
+        T item = list[before];
+        list.RemoveAt(before);
+        list.Insert(after,item);
     }
     private void LoadScope()
     {
@@ -363,8 +475,8 @@ internal sealed class BindingsWindow : Form
         if (!isProfile)
             menu.Items.Add("旧版の割り当てを読み込む…", null, delegate { Import(); });
         menu.Closed += delegate { BeginInvoke((Action)(() => menu.Dispose())); };
-        Choice parent = isProfile ? profiles : pages;
-        menu.Show(parent, 0, parent.Height + 2);
+        ScopeList parent = isProfile ? profiles : pages;
+        menu.Show(parent,0,0);
     }
 
     private string CopyName(bool isProfile)
@@ -478,14 +590,17 @@ internal sealed class BindingsWindow : Form
         targetSecond.Visible = pair;
         target.Width = (int)Math.Round((pair ? 194 : 396) * editor.Width / (double)EditorWidth);
         target.AccessibleName = pair ? "出力 A" : "対象";
-        valuePanel.Visible = keyboard || path || appVolume;
-        browse.Visible = valuePanel.Visible || settings;
+        bool url = kind == ActionKind.OpenUrl;
+        valuePanel.Visible = keyboard || path || appVolume || url;
+        valuePanel.Width = (int)Math.Round((url ? 396 : 308)*editor.Width/(double)EditorWidth);
+        value.Width = valuePanel.Width - value.Left*2;
+        browse.Visible = (!url && valuePanel.Visible) || settings;
         targetLabel.Visible = chooser || valuePanel.Visible || mediaKnob;
         targetLabel.Width = target.Width;
         targetSecondLabel.Visible = pair;
         targetLabel.Text = mediaKnob ? "左 前の曲 / 押 再生・一時停止 / 右 次の曲"
-            : pair ? "出力 A" : keyboard ? "キー" : path ? "パス" : appVolume ? "アプリ（.exe）" : "対象";
-        browse.Text = keyboard ? "記録" : rpc || kind == ActionKind.SpotifyVolume ? "接続…" : settings ? "設定…" : kind == ActionKind.LaunchApp ? "一覧…" : "参照…";
+            : pair ? "出力 A" : keyboard ? "キー" : path ? "パス" : appVolume ? "アプリ（.exe）" : url ? "URL" : "対象";
+        browse.Text = keyboard ? "記録" : rpc || kind == ActionKind.SpotifyVolume ? "接続…" : settings ? "設定…" : kind == ActionKind.LaunchApp || appVolume ? "一覧…" : "参照…";
         stepLabel.Visible = stepPanel.Visible = volume;
         value.Text = binding == null ? "" : binding.Value ?? "";
         pickedApp = binding != null && kind == ActionKind.LaunchApp && binding.LabelA != null
@@ -540,6 +655,13 @@ internal sealed class BindingsWindow : Form
         ActionKind kind = Kind;
         if (kind == ActionKind.None) return null;
         var item = new Binding { Kind = kind };
+        if (kind == ActionKind.OpenUrl)
+        {
+            item.Value = SiteIcons.WebAddress(value.Text).AbsoluteUri;
+            Binding old = state.Resolve(SelectedId);
+            if (old != null && old.Kind == kind && old.Value == item.Value) item.SiteIcon = old.SiteIcon;
+            return item;
+        }
         if (group == 2 && (kind == ActionKind.Page || kind == ActionKind.Media)) return item;
         if (kind == ActionKind.Media || kind == ActionKind.Profile || kind == ActionKind.Page || kind == ActionKind.AudioOutput)
         {
@@ -575,7 +697,7 @@ internal sealed class BindingsWindow : Form
             if (kind == ActionKind.AppVolume)
             {
                 item.Value = Path.GetFileName(value.Text.Trim());
-                if (string.IsNullOrWhiteSpace(item.Value) || string.IsNullOrWhiteSpace(AudioActions.ApplicationName(item.Value)))
+                if (string.IsNullOrWhiteSpace(item.Value) || !Path.GetExtension(item.Value).Equals(".exe",StringComparison.OrdinalIgnoreCase))
                     throw new FormatException("対象アプリの実行ファイル名を入力してください。");
             }
             int percent;
@@ -642,6 +764,7 @@ internal sealed class BindingsWindow : Form
             }
             Publish();
             LoadSelection();
+            if (next != null && next.Kind == ActionKind.OpenUrl && next.SiteIcon == null) FetchSiteIcon(next.Value);
             return true;
         }
         catch (Exception e) { ShowError(e.Message); return false; }
@@ -660,19 +783,42 @@ internal sealed class BindingsWindow : Form
         try { state.Save(file); selectionDirty = false; return true; }
         catch (Exception e) { selectionDirty = true; ShowError("保存できません。 " + e.Message); return false; }
     }
+    private async void FetchSiteIcon(string address)
+    {
+        try
+        {
+            string icon = await Task.Run(() => SiteIcons.Download(SiteIcons.WebAddress(address)));
+            if (icon == null || IsDisposed || closing) return;
+            var actions = state.Profiles.SelectMany(profile => profile.Pages)
+                .SelectMany(page => page.Slots).Select(slot => slot.Action)
+                .Where(binding => binding != null && binding.Kind == ActionKind.OpenUrl &&
+                    binding.Value == address && binding.SiteIcon == null).Distinct().ToArray();
+            if (actions.Length == 0) return;
+            bool previousDirty = selectionDirty;
+            foreach (var binding in actions) binding.SiteIcon = icon;
+            if (SaveWorkspace()) { Publish(); UpdateArtwork(); }
+            else
+            {
+                foreach (var binding in actions) binding.SiteIcon = null;
+                selectionDirty = previousDirty;
+            }
+        }
+        catch (Exception e) { if (!IsDisposed && !closing) ShowError(e.Message); }
+    }
+
     private void Browse()
     {
         ActionKind kind = Kind;
         if (IsKeyboard(kind)) { ToggleRecord(); return; }
         if (kind == ActionKind.SpotifyVolume) { ConnectSpotify(); return; }
         if (kind == ActionKind.DiscordRpcMic || kind == ActionKind.DiscordRpcDeafen) { ConnectDiscord(); return; }
-        if (kind == ActionKind.LaunchApp)
+        if (kind == ActionKind.LaunchApp || kind == ActionKind.AppVolume)
         {
-            var app = FeatureDialogs.ChooseApp(this);
+            var app = FeatureDialogs.ChooseApp(this,kind == ActionKind.AppVolume);
             if (app != null) { pickedApp = app; value.Text = app.Path; }
             return;
         }
-        if (!IsPath(kind) && kind != ActionKind.AppVolume) { ShowSettings(); return; }
+        if (!IsPath(kind)) { ShowSettings(); return; }
         if (kind == ActionKind.LaunchFolder)
         {
             using (var dialog = new FolderBrowserDialog())
@@ -684,7 +830,7 @@ internal sealed class BindingsWindow : Form
             RestoreDirectory = true
         })
             if (dialog.ShowDialog(this) == DialogResult.OK)
-                value.Text = kind == ActionKind.AppVolume ? Path.GetFileName(dialog.FileName) : dialog.FileName;
+                value.Text = dialog.FileName;
     }
     private void PickImage()
     {
@@ -883,12 +1029,13 @@ internal sealed class BindingsWindow : Form
 
     private void ShowLighting()
     {
-        var target = FeatureDialogs.Lighting(this,state.Settings.Lighting);
+        Profile profile = state.Current;
+        var target = FeatureDialogs.Lighting(this,profile.Lighting,profile.Name);
         if (target == null) return;
-        var previous = state.Settings;
-        state.Settings = previous.WithLighting(target);
+        var previous = profile.Lighting;
+        profile.Lighting = target;
         if (SaveWorkspace()) Publish();
-        else state.Settings = previous;
+        else profile.Lighting = previous;
     }
 
     private void ConnectSpotify()

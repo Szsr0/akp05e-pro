@@ -252,6 +252,23 @@ internal static class AudioActions
         finally { Release(enumerator); }
     }
 
+    internal static IEnumerable<string> SessionExecutables()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            WithEndpoints(device => ReadSessions(device,(pid,volume) => {
+                try { using (var process = Process.GetProcessById(pid)) names.Add(process.ProcessName + ".exe"); }
+                catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+                return false;
+            }));
+        }
+        catch (ExternalException) { }
+        return names;
+    }
+
     private static void WithVolumes(Func<string, bool> matches, Action<List<Volume>> apply)
     {
         var selected = new List<Volume>();

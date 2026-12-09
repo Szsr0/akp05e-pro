@@ -85,13 +85,18 @@ internal sealed class Surface : Panel
 
 internal class Tile : Button
 {
-    private bool hover, down, selected;
+    private bool hover, down, selected, dropTarget;
 
     internal bool Primary { get; set; }
     internal bool Selected
     {
         get { return selected; }
         set { if (selected != value) { selected = value; Invalidate(); } }
+    }
+    internal bool DropTarget
+    {
+        get { return dropTarget; }
+        set { if (dropTarget != value) { dropTarget = value; Invalidate(); } }
     }
 
     internal Tile()
@@ -116,7 +121,7 @@ internal class Tile : Button
         if (Enabled)
         {
             if (hover || down) fill = Palette.Hover;
-            if (Selected) { fill = Palette.Selected; stroke = Palette.Accent; }
+            if (Selected || DropTarget) { fill = Palette.Selected; stroke = Palette.Accent; }
             if (Primary)
             {
                 fill = hover ? Palette.AccentHover : Palette.Accent;
@@ -344,6 +349,44 @@ internal sealed class BindButton : Tile
         if (disposing && stripCover != null) stripCover.Dispose();
         if (disposing && artwork != null) { artwork.Dispose(); artwork = null; }
         base.Dispose(disposing);
+    }
+}
+
+internal sealed class ScopeList : ListBox
+{
+    internal ScopeList(string name)
+    {
+        AccessibleName = name;
+        BackColor = Palette.Surface;
+        ForeColor = Palette.Foreground;
+        BorderStyle = BorderStyle.None;
+        DrawMode = DrawMode.OwnerDrawFixed;
+        IntegralHeight = false;
+        ItemHeight = 29;
+    }
+
+    internal void SetOptions(string[] names,int selected)
+    {
+        if (!Items.Cast<string>().SequenceEqual(names))
+        {
+            BeginUpdate();
+            Items.Clear();
+            Items.AddRange(names);
+            EndUpdate();
+        }
+        SelectedIndex = selected;
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= Items.Count) return;
+        using (var brush = new SolidBrush(Palette.Surface)) e.Graphics.FillRectangle(brush,e.Bounds);
+        if ((e.State & DrawItemState.Selected) != 0)
+            Palette.PaintRounded(e.Graphics,e.Bounds,7,Palette.Selected,Palette.Border);
+        var label = Rectangle.Inflate(e.Bounds,-9,0);
+        TextRenderer.DrawText(e.Graphics,(string)Items[e.Index],Font,label,Palette.Foreground,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        e.DrawFocusRectangle();
     }
 }
 

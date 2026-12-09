@@ -9,11 +9,11 @@ internal sealed class IconSpec : IEquatable<IconSpec>
     internal readonly ActionKind Kind;
     internal readonly string Variant;
     internal readonly string Caption;
-    internal readonly string Badge, ShellPath;
-    private IconSpec(ActionKind kind, string variant, string caption, string badge = null, string shellPath = null)
-    { Kind=kind; Variant=variant; Caption=caption; Badge=badge; ShellPath=shellPath; }
+    internal readonly string Badge, ShellPath, SiteIcon;
+    private IconSpec(ActionKind kind, string variant, string caption, string badge = null, string shellPath = null,string siteIcon = null)
+    { Kind=kind; Variant=variant; Caption=caption; Badge=badge; ShellPath=shellPath; SiteIcon=siteIcon; }
     internal IconSpec With(string variant,string caption,string badge = null)
-    { return new IconSpec(Kind,variant,caption,badge,ShellPath); }
+    { return new IconSpec(Kind,variant,caption,badge,ShellPath,SiteIcon); }
 
     internal static IconSpec For(Binding binding)
     {
@@ -50,17 +50,21 @@ internal sealed class IconSpec : IEquatable<IconSpec>
             case ActionKind.ObsReplay: caption = "リプレイ"; break;
             case ActionKind.ObsScreenshot: caption = "スクリーンショット"; break;
             case ActionKind.AppVolume: caption = "アプリ音量"; break;
+            case ActionKind.OpenUrl:
+                Uri url;
+                caption = Uri.TryCreate(binding.Value,UriKind.Absolute,out url) ? url.Host : "URLを開く";
+                break;
             case ActionKind.SystemVolume: caption = "Windows 音量"; break;
             case ActionKind.SpotifyVolume: caption = "Spotify 音量"; break;
             default: caption = ""; break;
         }
-        return new IconSpec(binding.Kind,variant,caption,null,shell);
+        return new IconSpec(binding.Kind,variant,caption,null,shell,binding.Kind == ActionKind.OpenUrl ? binding.SiteIcon : null);
     }
 
     public bool Equals(IconSpec other)
     {
         return other != null && Kind == other.Kind && Variant == other.Variant && Caption == other.Caption
-            && Badge == other.Badge && ShellPath == other.ShellPath;
+            && Badge == other.Badge && ShellPath == other.ShellPath && SiteIcon == other.SiteIcon;
     }
 }
 
@@ -135,7 +139,7 @@ internal static class ActionIcons
 
     internal static void DrawIcon(Graphics g,IconSpec icon,RectangleF box)
     {
-        string shell = icon.ShellPath == null ? null : ShellApps.Icon(icon.ShellPath);
+        string shell = icon.SiteIcon ?? (icon.ShellPath == null ? null : ShellApps.Icon(icon.ShellPath));
         using (var art = Artwork.Preview(shell))
         {
             if (art != null)
@@ -185,6 +189,9 @@ internal static class ActionIcons
                         Path(g,p,10,20,19,15,19,21); Path(g,p,19,15,13,15); break;
                     case ActionKind.LaunchFolder:
                         Path(g,p,4,24,4,9,13,9,16,12,27,12,27,24,4,24); break;
+                    case ActionKind.OpenUrl:
+                        g.DrawEllipse(p,4,4,24,24); g.DrawEllipse(p,11,4,10,24);
+                        g.DrawLine(p,5,16,27,16); break;
                     case ActionKind.LaunchFile:
                         Path(g,p,8,4,19,4,25,10,25,28,8,28,8,4); Path(g,p,19,4,19,10,25,10);
                         Path(g,p,12,16,20,16); Path(g,p,12,21,20,21); break;

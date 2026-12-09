@@ -15,7 +15,7 @@ public enum ActionKind
 {
     None, Key, Shortcut, Media, LaunchApp, LaunchFolder, LaunchFile, Profile, Page,
     AudioOutput, RemovedDiscordShortcut, RemovedDiscordPlayback, ObsReplay, ObsScreenshot, AppVolume, SystemVolume, SpotifyVolume,
-    DiscordRpcMic, DiscordRpcDeafen
+    DiscordRpcMic, DiscordRpcDeafen, OpenUrl
 }
 
 public sealed class Binding
@@ -28,6 +28,7 @@ public sealed class Binding
     public string DirectionGroup { get; set; }
     public string LabelA { get; set; }
     public string LabelB { get; set; }
+    public string SiteIcon { get; set; }
 
     internal Binding Copy(Dictionary<string,string> pages,string sourceProfile,string newProfile)
     {
@@ -127,6 +128,7 @@ public sealed class Profile
     public string SelectedPage { get; set; }
     public List<Page> Pages { get; set; }
     public List<Slot> Navigation { get; set; }
+    public KnobLighting Lighting { get; set; }
     internal Page Current { get { return Pages.Find(page => page.Id == SelectedPage) ?? Pages[0]; } }
     internal Slot Get(int id) { return Current.Get(id) ?? Navigation.Find(slot => slot.Id == id); }
 
@@ -135,7 +137,7 @@ public sealed class Profile
         string id = Guid.NewGuid().ToString("N");
         var pages = Pages.ToDictionary(page => page.Id,page => Guid.NewGuid().ToString("N"));
         return new Profile {
-            Id = id, Name = name, SelectedPage = pages[Current.Id],
+            Id = id, Name = name, SelectedPage = pages[Current.Id], Lighting = Lighting == null ? null : Lighting.Copy(),
             Pages = Pages.Select(page => page.Copy(page.Name,pages,Id,id)).ToList(),
             Navigation = Navigation.Select(slot => slot.Copy(pages,Id,id)).ToList()
         };
@@ -156,13 +158,6 @@ public sealed class IntegrationSettings
     {
         var copy = (IntegrationSettings)MemberwiseClone();
         copy.Discord = target;
-        return copy;
-    }
-
-    internal IntegrationSettings WithLighting(KnobLighting target)
-    {
-        var copy = (IntegrationSettings)MemberwiseClone();
-        copy.Lighting = target;
         return copy;
     }
 
@@ -209,6 +204,12 @@ public sealed class Workspace
             if (result.Settings == null) result.Settings = new IntegrationSettings();
             if (result.ImageSlots == null) result.ImageSlots = new List<int>();
             if (result.GlobalActions == null) result.GlobalActions = new List<Slot>();
+            if (result.Settings.Lighting != null)
+            {
+                foreach (Profile saved in result.Profiles)
+                    if (saved.Lighting == null) saved.Lighting = result.Settings.Lighting.Copy();
+                result.Settings.Lighting = null;
+            }
             result.RemoveOldDiscordActions();
             return result;
         }
@@ -300,6 +301,21 @@ public sealed class Workspace
         if (local != null && local.Action != null) return local.Action;
         Slot navigation = Current.Navigation.Find(slot => slot.Id == id);
         return navigation == null ? null : navigation.Action;
+    }
+
+    internal void SwapButtons(int first,int second)
+    {
+        if (first == second) return;
+        SwapSlots(Current.Current.Slots,first,second);
+        SwapSlots(GlobalActions,first,second);
+    }
+
+    private static void SwapSlots(List<Slot> slots,int first,int second)
+    {
+        Slot a = slots.Find(slot => slot.Id == first), b = slots.Find(slot => slot.Id == second);
+        slots.RemoveAll(slot => slot.Id == first || slot.Id == second);
+        if (a != null) slots.Add(new Slot { Id = second, Action = a.Action, Image = a.Image, ShowLabel = a.ShowLabel });
+        if (b != null) slots.Add(new Slot { Id = first, Action = b.Action, Image = b.Image, ShowLabel = b.ShowLabel });
     }
 }
 
@@ -432,11 +448,13 @@ internal sealed class DeckSnapshot
     internal readonly bool NeedsMedia, NeedsOutput, NeedsDiscord, NeedsWindowsLevel;
     internal readonly bool HasMeters;
     internal readonly IntegrationSettings Settings;
+    internal readonly KnobLighting Lighting;
 
     internal DeckSnapshot(Workspace workspace)
     {
         Page page = workspace.Current.Current;
         Settings = workspace.Settings;
+        Lighting = workspace.Current.Lighting;
         ProfileName = workspace.Current.Name;
         ProfileNumber = workspace.Profiles.IndexOf(workspace.Current) + 1;
         PageName = page.Name;
@@ -564,7 +582,7 @@ internal static partial class Program
                             MeterSample volume = meters();
                             if (current != applied || volume != appliedMeters)
                             {
-                                KnobLighting lighting = current.Settings.Lighting;
+                                KnobLighting lighting = current.Lighting;
                                 if (lighting != appliedLighting)
                                 {
                                     if (lighting != null && lighting.Enabled)
@@ -572,6 +590,8 @@ internal static partial class Program
                                         Write(device,DeckFeatures.LightingPacket(dock.OutputSize,lighting,true),stop);
                                         Write(device,DeckFeatures.LightingPacket(dock.OutputSize,lighting,false),stop);
                                     }
+                                    else
+                                        Write(device,DeckFeatures.LightingPacket(dock.OutputSize,KnobLighting.Off,false),stop);
                                     appliedLighting = lighting;
                                 }
                                 for (int i = 1; i < 16; i++)
@@ -829,6 +849,9 @@ internal sealed class DeckSession
     {
         switch (action.Kind)
         {
+            case ActionKind.OpenUrl:
+                using (Process.Start(new ProcessStartInfo(SiteIcons.WebAddress(action.Value).AbsoluteUri) { UseShellExecute = true })) { }
+                break;
             case ActionKind.LaunchApp:
             case ActionKind.LaunchFolder:
             case ActionKind.LaunchFile:

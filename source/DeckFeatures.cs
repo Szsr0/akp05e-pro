@@ -12,6 +12,12 @@ public sealed class KnobLighting
     public bool Enabled { get; set; }
     public int Brightness { get; set; }
     public int[] Colors { get; set; }
+    internal static readonly KnobLighting Off = new KnobLighting();
+
+    internal KnobLighting Copy()
+    {
+        return new KnobLighting { Enabled = Enabled, Brightness = Brightness, Colors = Colors == null ? null : (int[])Colors.Clone() };
+    }
 }
 
 internal sealed class LiveStatus : IEquatable<LiveStatus>

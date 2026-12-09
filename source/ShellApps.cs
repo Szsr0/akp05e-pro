@@ -62,6 +62,32 @@ internal static class ShellApps
         return entries.Values.OrderBy(e => e.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
+    internal static List<Entry> VolumeApps()
+    {
+        var result = new Dictionary<string,Entry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in List())
+        {
+            string exe = VolumeExecutable(entry.Path);
+            if (exe != null && !result.ContainsKey(exe)) result.Add(exe,new Entry(entry.Name,exe));
+        }
+        foreach (string exe in AudioActions.SessionExecutables())
+            if (!result.ContainsKey(exe)) result.Add(exe,new Entry(Path.GetFileNameWithoutExtension(exe),exe));
+        return result.Values.OrderBy(entry => entry.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    internal static string VolumeExecutable(string path)
+    {
+        if (IsAppLink(path)) return null;
+        string extension = Path.GetExtension(path);
+        if (string.Equals(extension,".lnk",StringComparison.OrdinalIgnoreCase))
+        {
+            try { path = WithShortcut(path,shortcut => Call(shortcut,"TargetPath",BindingFlags.GetProperty) as string); }
+            catch (TargetInvocationException) { return null; }
+            catch (COMException) { return null; }
+        }
+        return string.Equals(Path.GetExtension(path),".exe",StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(path) : null;
+    }
+
     private static object Call(object value,string name,BindingFlags flags,params object[] args)
     { return value.GetType().InvokeMember(name,flags,null,value,args); }
 
@@ -134,12 +160,7 @@ internal static class ShellApps
 
     private static string ShortcutIcon(string path)
     {
-        var type = Type.GetTypeFromProgID("WScript.Shell");
-        if (type == null || !File.Exists(path)) return null;
-        object shell = Activator.CreateInstance(type), shortcut = null;
-        try
-        {
-            shortcut = Call(shell,"CreateShortcut",BindingFlags.InvokeMethod,path);
+        return WithShortcut(path,shortcut => {
             string custom = Call(shortcut,"IconLocation",BindingFlags.GetProperty) as string;
             string iconFile;
             int index;
@@ -156,6 +177,18 @@ internal static class ShellApps
             if (string.IsNullOrWhiteSpace(target)) return null;
             target = Environment.ExpandEnvironmentVariables(target);
             return Path.GetExtension(target).Equals(".lnk",StringComparison.OrdinalIgnoreCase) ? null : Extract(target);
+        });
+    }
+
+    private static string WithShortcut(string path,Func<object,string> read)
+    {
+        var type = Type.GetTypeFromProgID("WScript.Shell");
+        if (type == null || !File.Exists(path)) return null;
+        object shell = Activator.CreateInstance(type), shortcut = null;
+        try
+        {
+            shortcut = Call(shell,"CreateShortcut",BindingFlags.InvokeMethod,path);
+            return read(shortcut);
         }
         finally { Release(shortcut); Release(shell); }
     }
