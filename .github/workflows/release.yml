@@ -1,0 +1,42 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without v (for example 10.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and package
+        shell: pwsh
+        env:
+          RELEASE_INPUT: ${{ inputs.version }}
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.Substring(1) } else { $env:RELEASE_INPUT }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version" }
+          ./Build.ps1 -Version $version -Package
+          "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $args = @('release','create',$env:RELEASE_TAG,'./dist/akp05e-pro-windows-x64.zip',
+            '--target',$env:GITHUB_SHA,'--title',"AKP05E Pro $env:RELEASE_TAG",'--generate-notes','--latest')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $args += '--verify-tag' }
+          & gh @args
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release failed ($LASTEXITCODE)" }
