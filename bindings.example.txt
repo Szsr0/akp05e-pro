@@ -1,0 +1,8 @@
+# CODE STATE KEY [KEY ...]
+# Audio controls using the AKP05E Pro capture.
+01 01 PLAY_PAUSE
+A0 00 VOLUME_DOWN
+A1 00 VOLUME_UP
+37 01 MUTE
+# Left strip tap. Assign F13 in the application you want to control.
+40 00 F13

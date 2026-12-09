@@ -1,0 +1,10 @@
+/dist/
+/.update-*/
+*.exe
+*.pdb
+*.tmp
+*.bak
+profiles.json
+bindings.txt
+.env
+.env.*
