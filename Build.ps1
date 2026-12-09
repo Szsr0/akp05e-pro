@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '10.0.0',
+    [string]$Version = '11.0.0',
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
     [switch]$Package
 )
