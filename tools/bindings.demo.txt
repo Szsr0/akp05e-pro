@@ -1,0 +1,6 @@
+# Focus Notepad while testing. These actions only emit letters or a digit.
+01 01 1
+A0 00 L
+A1 00 R
+37 01 P
+40 00 T
